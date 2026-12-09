@@ -688,6 +688,10 @@ $("obnovit").onclick = async () => {
   finally { $("obnovit").disabled = false; }
 };
 try {
+  // Odkaz může přijít i v adrese stránky (?soubor=…), třeba ze zástupce ve sdílené složce.
+  // Uloží se hned, aby přežil přesměrování na přihlášení.
+  const zAdresy = new URLSearchParams(location.search).get("soubor");
+  if (zAdresy && !CFG.web) localStorage.setItem("evidenceOdkaz", zAdresy.trim());
   ukazStav("Přihlašuji…");
   const uzivatel = await prihlas(CFG);
   $("uzivatel").textContent = uzivatel.jmeno;
