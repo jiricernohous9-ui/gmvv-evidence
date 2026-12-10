@@ -98,8 +98,8 @@ export function vytvorKlienta(cfg) {
     if (!r.ok) {
       const kod = j?.error?.code || "";
       if (r.status === 401) throw new Chyba("Přihlášení vypršelo. Obnov stránku a přihlas se znovu.", r.status);
-      if (r.status === 403) throw new Chyba("Ke složce s evidencí nemáš přístup. Požádej správce o oprávnění.", r.status);
-      if (r.status === 404) throw new Chyba("Evidence nebyla nalezena (soubor přesunutý nebo přejmenovaný?).");
+      if (r.status === 403) throw new Chyba("K evidenci nemáš přístup. Požádej výchovnou poradkyni o sdílení.", r.status);
+      if (r.status === 404) throw new Chyba("Evidenci se nepodařilo otevřít. Buď k ní nemáš přístup (požádej výchovnou poradkyni o sdílení), nebo byl soubor přesunutý či přejmenovaný.", r.status);
       if (r.status === 409 || kod === "EditModeCannotAcquireLock" || kod === "resourceLocked")
         throw new Chyba("Evidenci teď někdo upravuje v Excelu nebo je zamčená. Zkus to za chvíli.");
       throw new Chyba(`Školní Microsoft odpověděl chybou ${r.status}${kod ? " (" + kod + ")" : ""}. Nic se nezměnilo, nebo jen částečně: obnov stránku a zkontroluj žáka.`);
