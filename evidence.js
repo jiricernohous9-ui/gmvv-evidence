@@ -350,3 +350,15 @@ export async function uloz(ev, puvodni, zak) {
     try { await ev.k.post(`${ev.wb}/closeSession`, {}, rel); } catch (e) { /* relace vyprší sama */ }
   }
 }
+
+// Jméno: v evidenci jeden sloupec „Žák“ (PŘÍJMENÍ Jméno Druhé), ve formuláři tři pole.
+// slozJmenoZ(...rozdelJmeno(x)) musí vrátit x (po sjednocení mezer), jinak by úprava jiného pole změnila jméno.
+export function rozdelJmeno(cele){
+  const s = String(cele ?? "").trim().split(/\s+/).filter(Boolean);
+  if(!s.length) return ["","",""];
+  const velke = t => /\p{L}/u.test(t) && t === t.toLocaleUpperCase("cs") && t !== t.toLocaleLowerCase("cs") && [...t].filter(c=>/\p{L}/u.test(c)).length > 1;
+  let n = 0; while(n < s.length - 1 && velke(s[n])) n++;
+  if(n === 0) n = 1;                        // příjmení není velkými písmeny: bere se první slovo
+  return [s.slice(0,n).join(" "), s[n] || "", s.slice(n+1).join(" ")];
+}
+export const slozJmenoZ = (...casti) => casti.map(c => (c || "").trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");

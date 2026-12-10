@@ -1,7 +1,7 @@
 // Logika stránky (dřív inline v index.html; vyčleněno kvůli CSP, která inline skripty zakazuje).
 import CFG from "./config.js";
 import { prihlas } from "./prihlaseni.js";
-import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba } from "./evidence.js";
+import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js";
 let DATA = null;
 let API = null;                     // po přihlášení: {ev, uzivatel, zapis}
 const $ = id => document.getElementById(id);
@@ -50,7 +50,6 @@ function nastavData(d){
     b.onclick=()=>{ stav.jenVybrani=false; stav.druhy.has(x.kod)?stav.druhy.delete(x.kod):stav.druhy.add(x.kod); b.setAttribute("aria-pressed", String(stav.druhy.has(x.kod))); vykresli(); };
     $("fDruhy").appendChild(b);
   });
-  $("tridyList").innerHTML = [...new Set(DATA.zaci.map(z=>z.trida))].sort(cmpTrida).map(t=>`<option value="${esc(t)}">`).join("");
 }
 function naplnTridy(){
   const sel=$("fTrida"), akt=stav.trida; sel.length=1;
@@ -393,17 +392,19 @@ function otevriFormular(z){
   upravovany = z || null; formZmenen = false; zastaraly = false; budovaAuto = false;
   $("fmUlozit").disabled = false; $("fmOdebrat").disabled = false;
   $("formNadpis").textContent = z ? `Upravit žáka ${z.zak}` : "Nový žák";
-  $("fmTrida").value = z?.trida || ""; $("fmZak").value = z?.zak || "";
+  naplnTridyFormulare(z?.trida || "");
+  const [pr, jm, jm2] = rozdelJmeno(z?.zak || "");
+  $("fmPrijmeni").value = pr; $("fmJmeno").value = jm; $("fmJmeno2").value = jm2;
   $("fmBudova").innerHTML = moznosti(DATA.budovy, z?.budova, "vyber");
   $("fmOpatreni").innerHTML = ""; $("fmUvolneni").innerHTML = ""; $("fmChyba").textContent = "";
   (z ? z.zaznamy.map(r=>r.pole) : [{}]).forEach(blokOpatreni);
   (z ? z.uvolneni.map(u=>u.pole) : []).forEach(radekUvolneni);
   $("fmOdebrat").hidden = !z;
-  otevriOkno("oknoForm"); (z ? $("fmZak") : $("fmTrida")).focus();
+  otevriOkno("oknoForm"); (z ? $("fmPrijmeni") : $("fmTrida")).focus();
 }
 function hodnotyFormulare(){
   const sber = el => Object.fromEntries([...el.querySelectorAll("[data-p]")].map(i=>[i.dataset.p, i.value.trim()]));
-  return { trida:$("fmTrida").value.trim(), budova:$("fmBudova").value, zak:$("fmZak").value.trim().replace(/\s+/g," "),
+  return { trida:vybranaTrida(), budova:$("fmBudova").value, zak:slozJmeno(),
            opatreni:[...$("fmOpatreni").children].map(sber), uvolneni:[...$("fmUvolneni").children].map(sber) };
 }
 function zkontroluj(f){
@@ -415,8 +416,10 @@ function zkontroluj(f){
       chyby.push(`Vyplň celé platné datum v poli ${i.closest("label").querySelector("span").textContent}, nebo ho vymaž.`);
     }
   });
-  if(!f.trida){ chyby.push("Vyplň třídu."); $("fmTrida").classList.add("neplatne"); }
-  if(!f.zak){ chyby.push("Vyplň jméno žáka."); $("fmZak").classList.add("neplatne"); }
+  if(!f.trida){ chyby.push($("fmTrida").value===JINA ? "Napiš novou třídu." : "Vyber třídu."); $($("fmTrida").value===JINA ? "fmTridaJina" : "fmTrida").classList.add("neplatne"); }
+  if(!$("fmPrijmeni").value.trim()){ chyby.push("Vyplň příjmení."); $("fmPrijmeni").classList.add("neplatne"); }
+  // starý záznam bez křestního jména nechat projít
+  if(!$("fmJmeno").value.trim() && !(upravovany && !rozdelJmeno(upravovany.zak)[1])){ chyby.push("Vyplň jméno."); $("fmJmeno").classList.add("neplatne"); }
   if(!f.budova){ chyby.push("Vyber budovu."); $("fmBudova").classList.add("neplatne"); }
   [...$("fmOpatreni").children].forEach((b,i) => {
     if(!f.opatreni[i]["Druh"]){ b.querySelector('[data-p="Druh"]').classList.add("neplatne"); }
@@ -463,8 +466,8 @@ $("fmPridatUv").onclick = () => { radekUvolneni({}); formZmenen = true; $("fmUvo
 $("novyZak").onclick = () => otevriFormular(null);
 let budovaAuto = false;   // budovu doplnila stránka, ne uživatel: při změně třídy ji smí přepočítat
 function doplnBudovu(){
-  const trida = $("fmTrida").value.trim().toUpperCase();
-  if(!trida) return;
+  const trida = vybranaTrida().toUpperCase();
+  if(!trida){ if(budovaAuto){ $("fmBudova").value = ""; budovaAuto = false; } return; }
   if($("fmBudova").value && !budovaAuto) return;
   const pocty = new Map();
   DATA.zaci.filter(z=>z.trida.toUpperCase()===trida && z.budova).forEach(z=>pocty.set(z.budova, (pocty.get(z.budova)||0)+1));
@@ -476,8 +479,39 @@ function doplnBudovu(){
   } else if(budovaAuto){ $("fmBudova").value = ""; }
 }
 $("fmBudova").addEventListener("change", () => budovaAuto = false);
-$("fmTrida").addEventListener("change", doplnBudovu);
-$("fmTrida").addEventListener("blur", doplnBudovu);
+$("fmTrida").addEventListener("change", () => {
+  const jina = $("fmTrida").value === JINA;
+  $("fmTridaJinaL").hidden = !jina;
+  if(jina){ $("fmTridaJina").focus(); } else $("fmTridaJina").value = "";
+  doplnBudovu();
+});
+$("fmTridaJina").addEventListener("change", doplnBudovu);
+$("fmTridaJina").addEventListener("blur", doplnBudovu);
+
+// Třída: výběr z tříd, které v evidenci už jsou, plus „Jiná třída…“ pro novou
+const JINA = "__jina__";
+function naplnTridyFormulare(akt){
+  const tridy = [...new Set(DATA.zaci.map(z=>z.trida).filter(Boolean))].sort(cmpTrida);
+  const sel = $("fmTrida");
+  sel.innerHTML = `<option value="">vyber</option>` + tridy.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("") + `<option value="${JINA}">Jiná třída…</option>`;
+  sel.value = akt && tridy.includes(akt) ? akt : (akt ? JINA : "");
+  $("fmTridaJina").value = akt && !tridy.includes(akt) ? akt : "";
+  $("fmTridaJinaL").hidden = sel.value !== JINA;
+}
+function vybranaTrida(){
+  const v = $("fmTrida").value;
+  if(v !== JINA) return v;
+  let t = $("fmTridaJina").value.trim().replace(/\s+/g," ");
+  if(/^\d+\.?\s*[a-z]$/i.test(t)) t = t.replace(/^(\d+)\.?\s*([a-z])$/i, (_,c,p)=>`${c}.${p.toUpperCase()}`);   // „3 e“, „3.e“ → 3.E
+  const bezMezer = x => x.replace(/\s+/g,"").toUpperCase();
+  return [...new Set(DATA.zaci.map(z=>z.trida))].find(x => bezMezer(x) === bezMezer(t)) || t;   // existující třída v jejím přesném tvaru
+}
+
+// Jméno: v evidenci je jeden sloupec „Žák“ (PŘÍJMENÍ Jméno Druhé). Ve formuláři tři pole.
+// Rozdělení musí jít složit zpátky na stejný text, aby se úpravou jiného pole jméno nezměnilo.
+function slozJmeno(){
+  return slozJmenoZ(...["fmPrijmeni","fmJmeno","fmJmeno2"].map(i=>$(i).value));
+}
 
 // ---------- start ----------
 function ukazStav(text, chyba){ $("stavStranky").hidden = !text; $("stavStranky").textContent = text || ""; $("stavStranky").classList.toggle("chyba", !!chyba); }

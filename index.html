@@ -124,7 +124,8 @@
 
   /* formulář žáka */
   .form h2 { margin:0 0 12px; font-size:17px; }
-  .form .radek { display:grid; grid-template-columns:110px 160px 1fr; gap:10px; }
+  .form .radek { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:10px; }
+  .form .radek.jmena { grid-template-columns:1fr 1fr 1fr; }
   .form label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
   .form input, .form select, .form textarea { padding:6px 8px; border:1px solid #c3cad2; border-radius:6px; background:#fff; font-size:14px; color:var(--ink); width:100%; }
   .form textarea { min-height:84px; resize:vertical; }
@@ -267,11 +268,15 @@
   <div class="okno-telo form">
     <h2 id="formNadpis">Nový žák</h2>
     <div class="radek">
-      <label>Třída<input id="fmTrida" list="tridyList" placeholder="např. 3.E" autocomplete="off"></label>
+      <label>Třída<select id="fmTrida"></select></label>
+      <label id="fmTridaJinaL" hidden>Nová třída<input id="fmTridaJina" placeholder="např. 3.E" autocomplete="off"></label>
       <label>Budova<select id="fmBudova"></select></label>
-      <label>Žák<input id="fmZak" placeholder="PŘÍJMENÍ Jméno" autocomplete="off"></label>
     </div>
-    <datalist id="tridyList"></datalist>
+    <div class="radek jmena">
+      <label>Příjmení<input id="fmPrijmeni" autocomplete="off" placeholder="např. NOVÁK"></label>
+      <label>Jméno<input id="fmJmeno" autocomplete="off"></label>
+      <label>Druhé jméno<input id="fmJmeno2" autocomplete="off" placeholder="nepovinné"></label>
+    </div>
     <datalist id="dnyList"><option>pondělí</option><option>úterý</option><option>středa</option><option>čtvrtek</option><option>pátek</option><option>nepravidelně</option><option>zvýšená absence</option></datalist>
     <fieldset><legend>Opatření</legend><div id="fmOpatreni"></div>
       <button class="ved male pridat" type="button" id="fmPridatOp">Přidat opatření</button></fieldset>
