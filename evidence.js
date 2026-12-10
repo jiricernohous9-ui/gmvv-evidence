@@ -14,7 +14,9 @@ const DATUMOVE = new Set(["Posudek do", "Platí od"]);
 const VOLNY_TEXT = new Set(["Opatření – co zohlednit", "Poznámka", "Upřesnění", "Platnost (text)"]);
 
 /** Chyba se zprávou pro uživatele. */
-export class Chyba extends Error {}
+export class Chyba extends Error {
+  constructor(zprava, status) { super(zprava); this.status = status; }
+}
 
 // ---------- drobnosti ----------
 export const cisty = s => String(s ?? "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
@@ -30,12 +32,15 @@ export function isoNaSerial(iso) {
   const [r, m, d] = iso.split("-").map(Number);
   return Math.round((Date.UTC(r, m - 1, d) - EXCEL_NULA) / 86400000);
 }
-/** Datum z buňky (pořadové číslo Excelu) nebo textu „d. m. rrrr“ jako ISO, jinak null. */
+/** Datum z buňky nebo textu „d. m. rrrr“ či ISO „rrrr-mm-dd“, jinak null. */
 export function datumIso(v) {
   if (typeof v === "number" && isFinite(v) && v > 0) return serialNaIso(v);
-  const m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/.exec(cisty(v));
-  if (!m) return null;
-  const r = +m[3], mes = +m[2], den = +m[1];
+  const t = cisty(v);
+  const m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/.exec(t);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m && !iso) return null;
+  const r = +(m ? m[3] : iso[1]), mes = +(m ? m[2] : iso[2]), den = +(m ? m[1] : iso[3]);
+  if (r < 1900 || r > 2100) return null;   // překlep v roce (0202) by v Excelu dal záporné číslo
   const d = new Date(Date.UTC(r, mes - 1, den));
   return d.getUTCFullYear() === r && d.getUTCMonth() === mes - 1 && d.getUTCDate() === den
     ? d.toISOString().slice(0, 10) : null;   // 31. 2. neplatí
@@ -44,7 +49,7 @@ export const datumCz = iso => `${+iso.slice(8, 10)}. ${+iso.slice(5, 7)}. ${iso.
 
 /** Hodnota buňky pro formulář: datum jako d. m. rrrr, jinak text. */
 function hodnota(sloupec, v) {
-  if (DATUMOVE.has(sloupec) && typeof v === "number") return datumCz(serialNaIso(v));
+  if (DATUMOVE.has(sloupec) && typeof v === "number" && v > 0) return datumCz(serialNaIso(v));
   return v === null || v === undefined ? "" : String(v).trim();
 }
 
@@ -92,8 +97,8 @@ export function vytvorKlienta(cfg) {
     try { j = await r.json(); } catch (e) { /* prázdná odpověď */ }
     if (!r.ok) {
       const kod = j?.error?.code || "";
-      if (r.status === 401) throw new Chyba("Přihlášení vypršelo. Obnov stránku a přihlas se znovu.");
-      if (r.status === 403) throw new Chyba("Ke složce s evidencí nemáš přístup. Požádej správce o oprávnění.");
+      if (r.status === 401) throw new Chyba("Přihlášení vypršelo. Obnov stránku a přihlas se znovu.", r.status);
+      if (r.status === 403) throw new Chyba("Ke složce s evidencí nemáš přístup. Požádej správce o oprávnění.", r.status);
       if (r.status === 404) throw new Chyba("Evidence nebyla nalezena (soubor přesunutý nebo přejmenovaný?).");
       if (r.status === 409 || kod === "EditModeCannotAcquireLock" || kod === "resourceLocked")
         throw new Chyba("Evidenci teď někdo upravuje v Excelu nebo je zamčená. Zkus to za chvíli.");
@@ -109,6 +114,17 @@ export function vytvorKlienta(cfg) {
 }
 
 const enc = s => s.split("/").map(encodeURIComponent).join("/");
+
+/** Ověří oprávnění k zápisu bez změny buněk. Ostatní chyby ohlásí až případný zápis. */
+export async function muzeZapisovat(ev) {
+  let s;
+  try { s = await ev.k.post(`${ev.wb}/createSession`, { persistChanges: true }); }
+  catch (e) { return e.status !== 403; }   // 401 (vypršelé přihlášení) ohlásí až zápis
+  if (!s?.id) return true;
+  try { await ev.k.post(`${ev.wb}/closeSession`, {}, s.id); } catch (e) { /* relace vyprší sama */ }
+  // Graph může uživateli bez práva zápisu místo chyby vrátit relaci, která se neukládá.
+  return s.persistChanges !== false;
+}
 
 /** Najde soubor evidence a vrátí kontext pro nacti() a uloz(). */
 export async function otevri(cfg) {
@@ -163,7 +179,9 @@ export async function nacti(ev) {
   ]);
   const radkyCis = (cis.values || []).slice(1);
   const sloupec = i => radkyCis.map(r => cisty(r[i])).filter(Boolean);
-  const druhy = radkyCis.filter(r => cisty(r[0])).map(r => [cisty(r[0]), cisty(r[1])]).concat([["?", "druh nevyplněný"]]);
+  const druhy = radkyCis.filter(r => cisty(r[0]) && cisty(r[0]) !== "?").map(r => [cisty(r[0]), cisty(r[1])]);
+  if (!druhy.some(([kod]) => kod === "ZAH")) druhy.push(["ZAH", "studuje v zahraničí"]);
+  druhy.push(["?", "druh nevyplněný"]);
   const zmena = new Date(meta.lastModifiedDateTime);
   const kdo = meta.lastModifiedBy?.user?.displayName;
   return {
@@ -228,7 +246,7 @@ export function sloz(ro, ru, druhy) {
     for (const s of sk) s.nesoulad.push(`stejné jméno i ve třídě ${sk.filter(x => x !== s).map(x => x.trida).join(", ")} (jmenovec, nebo překlep ve třídě?)`);
   for (const s of zaci.values()) {
     s.druhy.sort((a, b) => poradi.indexOf(a) - poradi.indexOf(b));
-    s.posudky = [...new Set(s.zaznamy.map(z => z.posudek.datum).filter(Boolean))].sort();
+    s.posudky = [...new Set(s.zaznamy.filter(z => !z.druhy.includes("ZAH")).map(z => z.posudek.datum).filter(Boolean))].sort();
     s.otisk = otiskRadku(s._ro, s._ru);
     delete s._ro; delete s._ru;
   }
@@ -243,6 +261,7 @@ export function overZaka(z) {
   const opatreni = (z.opatreni || []).filter(o => cisty(o["Druh"])).map(o => ({ ...o }));
   if (!opatreni.length) throw new Chyba("Žák musí mít aspoň jedno opatření s vybraným druhem.");
   for (const o of opatreni) {
+    // Pojistka pro starší nedatový text z Excelu; formulář datum kontroluje před odesláním.
     const v = cisty(o["Posudek do"]);
     if (v && !datumIso(v) && !cisty(o["Platnost (text)"])) { o["Platnost (text)"] = v; o["Posudek do"] = ""; }
   }
@@ -266,7 +285,13 @@ function pozice(sloupce, radky, stare, trida) {
  * teprve potom se smažou staré. Spadne-li to mezi tím, žák je v evidenci dvakrát, ne vůbec.
  */
 export async function uloz(ev, puvodni, zak) {
-  const rel = (await ev.k.post(`${ev.wb}/createSession`, { persistChanges: true })).id;
+  const s = await ev.k.post(`${ev.wb}/createSession`, { persistChanges: true });
+  const rel = s?.id;
+  if (!rel || s.persistChanges === false) {
+    // relace, která se neukládá: úpravy by se po zavření potichu ztratily
+    if (rel) { try { await ev.k.post(`${ev.wb}/closeSession`, {}, rel); } catch (e) { /* vyprší sama */ } }
+    throw new Chyba("Evidence je jen ke čtení. Úpravy nejde uložit.", 403);
+  }
   try {
     await overSloupce(ev, rel);
     const [ro, ru] = await Promise.all([telo(ev, "Opatreni", rel), telo(ev, "Uvolneni", rel)]);

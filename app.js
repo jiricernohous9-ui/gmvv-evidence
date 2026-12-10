@@ -1,9 +1,9 @@
 // Logika stránky (dřív inline v index.html; vyčleněno kvůli CSP, která inline skripty zakazuje).
 import CFG from "./config.js";
 import { prihlas } from "./prihlaseni.js";
-import { otevri, nacti, uloz, Chyba } from "./evidence.js";
+import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba } from "./evidence.js";
 let DATA = null;
-let API = null;                     // po přihlášení: {ev, uzivatel}; bez něj jen čtení
+let API = null;                     // po přihlášení: {ev, uzivatel, zapis}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const bezDiakritiky = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
@@ -21,6 +21,7 @@ function posudekStav(z){ return z.posudky.length ? Math.min(...z.posudky.map(dnu
 const datumCz = iso => `${+iso.slice(8,10)}. ${+iso.slice(5,7)}. ${iso.slice(0,4)}`;
 const zaku = n => n===1 ? "žák" : (n>1 && n<5 ? "žáci" : "žáků");
 const dni = n => n===1 ? "den" : (n>1 && n<5 ? "dny" : "dní");
+const dniPred = n => n===1 ? "dnem" : "dny";   // „před 1 dnem“, „před 5 dny“
 function toast(t){ const e=$("toast"); e.textContent=t; e.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(()=>e.hidden=true, 3200); }
 
 // ---------- data ----------
@@ -37,6 +38,7 @@ function nastavData(d){
   $("rezim").textContent = CFG.rezim === "test"
     ? "TESTOVACÍ režim: vymyšlená data, úpravy jdou do testovací kopie evidence."
     : "Úpravy se zapisují rovnou do evidence na SharePointu školy. Předchozí verze souboru jsou v historii verzí SharePointu.";
+  if(API?.zapis === false) $("rezim").textContent = "Evidence je jen ke čtení. Data můžeš prohlížet a tisknout.";
   const fb = $("fBudova"), akt = fb.value; fb.length = 1;
   [...new Set(DATA.zaci.map(z=>z.budova))].filter(Boolean).sort().forEach(b => fb.add(new Option(b,b)));
   fb.value = [...fb.options].some(o=>o.value===akt) ? akt : ""; stav.budova = fb.value;
@@ -105,7 +107,7 @@ function vykresliSouhrn(zaci){
 }
 function tagy(z){ return z.druhy.map(d=>`<span class="tag ${esc(d)}" title="${esc(popisDruhu[d]||"")}">${esc(d)}</span>`).join(""); }
 function posudekHtml(z, sPoznamkou=true){
-  const texty = [...new Set(z.zaznamy.map(r=>r.posudek.text).filter(Boolean))];
+  const texty = [...new Set(z.zaznamy.filter(r=>!r.druhy.includes("ZAH")).map(r=>r.posudek.text).filter(Boolean))];
   if(!texty.length) return "";
   const s = posudekStav(z); const cls = s===null?"":(s<0?"prosle":(s<=60?"konci":""));
   const pozn = !sPoznamkou||s===null ? "" : (s<0?" (prošlý)":(s<=60?` (za ${s} ${dni(s)})`:""));
@@ -113,13 +115,23 @@ function posudekHtml(z, sPoznamkou=true){
 }
 function uvolneniText(z){
   if(!z.uvolneni.length) return "";
-  const od = z.zaznamy.find(r=>r.plati_od)?.plati_od;
+  const od = z.zaznamy.find(r=>!r.druhy.includes("ZAH") && r.plati_od)?.plati_od;
   const odTxt = !od ? "" : (/^\d{4}-/.test(od) ? ` od ${+od.slice(8,10)}. ${+od.slice(5,7)}.` : ` (${esc(od)})`);
   return `<b>Uvolnění${odTxt}:</b> ${z.uvolneni.map(u=>esc([u.den,u.hodiny].filter(Boolean).join(" "))).join("; ")}`;
+}
+function zahraniciText(r){
+  const od = r.plati_od ? ` od ${datumIso(r.plati_od) ? datumCz(r.plati_od) : r.plati_od}` : "";
+  const doTxt = r.posudek.text ? ` do ${r.posudek.text}` : "";
+  const kde = r.pole["Upřesnění"];
+  return `v zahraničí${od}${doTxt}${kde ? ", " + kde : ""}`;
 }
 function textHtml(z, sKontrolou=true){
   const casti = [];
   z.zaznamy.forEach(r => {
+    if(r.druhy.includes("ZAH")){
+      casti.push(esc(zahraniciText(r)) + (r.opatreni ? `<br>${esc(r.opatreni)}` : ""));
+      return;
+    }
     const upr = r.upresneni.length ? ` <span class="upr">(${esc(r.upresneni.join(", "))})</span>` : "";
     if(r.opatreni) casti.push(esc(r.opatreni) + upr); else if(upr) casti.push(upr);
   });
@@ -151,7 +163,7 @@ function posudkyVOkne(){
   const okno = $("okno").value;
   const limit = okno==="rok" ? dnuDo(KONEC_ROKU) : (okno==="vse" ? Infinity : +okno);
   const radky = [];
-  DATA.zaci.forEach(z => z.zaznamy.forEach(r => { if(r.posudek.datum){ const n=dnuDo(r.posudek.datum); if(n<=limit) radky.push({z, r, n}); } }));
+  DATA.zaci.forEach(z => z.zaznamy.forEach(r => { if(!r.druhy.includes("ZAH") && r.posudek.datum){ const n=dnuDo(r.posudek.datum); if(n<=limit) radky.push({z, r, n}); } }));
   return radky.sort((a,b)=>a.n-b.n || cmpTrida(a.z.trida,b.z.trida));
 }
 function vykresliPosudky(){
@@ -163,7 +175,7 @@ function vykresliPosudky(){
     const sk = skupina(n);
     if(sk!==posl){ h += `<tr class="skupina"><td colspan="7">${sk}</td></tr>`; posl=sk; }
     const v = stav.vybrani.has(z.id);
-    h += `<tr class="${n<0?"prosle":(n<=60?"konci":"")} ${v?"vybrany":""}"><td><input type="checkbox" data-id="${esc(z.id)}" ${v?"checked":""} aria-label="Vybrat ${esc(z.zak)}"></td><td class="datum">${datumCz(r.posudek.datum)}</td><td class="zbyva">${n<0?`prošlý před ${-n} ${dni(-n)}`:(n===0?"končí dnes":`za ${n} ${dni(n)}`)}</td><td>${esc(z.trida)}</td><td><button type="button" class="jmeno" data-id="${esc(z.id)}">${esc(z.zak)}</button></td><td>${r.druhy.map(d=>`<span class="tag ${esc(d)}" title="${esc(popisDruhu[d]||"")}">${esc(d)}</span>`).join("")}${r.upresneni.length?` <span class="upr">(${esc(r.upresneni.join(", "))})</span>`:""}</td><td>${esc(r.posudek.text)}</td></tr>`;
+    h += `<tr class="${n<0?"prosle":(n<=60?"konci":"")} ${v?"vybrany":""}"><td><input type="checkbox" data-id="${esc(z.id)}" ${v?"checked":""} aria-label="Vybrat ${esc(z.zak)}"></td><td class="datum">${datumCz(r.posudek.datum)}</td><td class="zbyva">${n<0?`prošlý před ${-n} ${dniPred(-n)}`:(n===0?"končí dnes":`za ${n} ${dni(n)}`)}</td><td>${esc(z.trida)}</td><td><button type="button" class="jmeno" data-id="${esc(z.id)}">${esc(z.zak)}</button></td><td>${r.druhy.map(d=>`<span class="tag ${esc(d)}" title="${esc(popisDruhu[d]||"")}">${esc(d)}</span>`).join("")}${r.upresneni.length?` <span class="upr">(${esc(r.upresneni.join(", "))})</span>`:""}</td><td>${esc(r.posudek.text)}</td></tr>`;
   });
   $("posudky").innerHTML = h + "</tbody>";
   napojVyber($("posudky"));
@@ -184,6 +196,7 @@ function vykresliVyber(){
   $("jenVybrani").textContent = stav.jenVybrani ? "Zpět na filtr" : "Ukázat jen vybrané";
   $("tiskVybranych").textContent = n===1 ? "Tisk karty" : `Tisk karet (${n})`;
   $("tKarty").disabled = !n;
+  $("pdfKarty").disabled = !n;
   $("tKartyPopis").textContent = n ? `${n} ${zaku(n)}, karty jdou za sebou, kolik se vejde na stranu.` : "Nejdřív zaškrtni žáky v seznamu.";
 }
 
@@ -201,7 +214,10 @@ function vykresli(){
 
 // ---------- karta žáka ----------
 function kartaHtml(z, proTisk){
-  const radky = z.zaznamy.map(r => `<div class="zaznam"><dl>
+  const radky = z.zaznamy.map(r => r.druhy.includes("ZAH") ? `<div class="zaznam"><dl>
+      <dt>Studium</dt><dd><span class="tag ZAH" title="${esc(popisDruhu.ZAH)}">ZAH</span> ${esc(zahraniciText(r))}</dd>
+      ${r.opatreni?`<dt>Co zohlednit</dt><dd>${esc(r.opatreni)}</dd>`:""}
+    </dl></div>` : `<div class="zaznam"><dl>
       <dt>Opatření</dt><dd>${r.druhy.map(d=>`<span class="tag ${esc(d)}">${esc(d)}</span> ${esc(popisDruhu[d]||"")}`).join("<br>")}${r.upresneni.length?` <span class="upr">(${esc(r.upresneni.join(", "))})</span>`:""}</dd>
       ${r.opatreni?`<dt>Co zohlednit</dt><dd>${esc(r.opatreni)}</dd>`:""}
       ${r.posudek.text?`<dt>Posudek do</dt><dd>${esc(r.posudek.text)}</dd>`:""}
@@ -218,12 +234,13 @@ function otevriKartu(z){
   if(!z) return; kartaZak = z;
   $("kartaObsah").innerHTML = kartaHtml(z, false);
   aktualizujKartaVybrat();
-  $("kartaUpravit").hidden = !API;
+  $("kartaUpravit").hidden = !API?.zapis;
   otevriOkno("oknoKarta"); $("kartaZavrit").focus();
 }
 function aktualizujKartaVybrat(){ $("kartaVybrat").textContent = stav.vybrani.has(kartaZak.id) ? "Odebrat z výběru" : "Přidat do výběru"; }
 $("kartaVybrat").onclick = () => { stav.vybrani.has(kartaZak.id) ? stav.vybrani.delete(kartaZak.id) : stav.vybrani.add(kartaZak.id); aktualizujKartaVybrat(); vykresli(); };
 $("kartaTisk").onclick = () => tiskni("karty", [kartaZak]);
+$("kartaPdf").onclick = () => tiskni("karty", [kartaZak], true);
 $("kartaZavrit").onclick = () => zavriOkno("oknoKarta");
 $("kartaUpravit").onclick = () => { zavriOkno("oknoKarta"); otevriFormular(kartaZak); };
 
@@ -239,8 +256,22 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- tisk ----------
-function tiskni(typ, zaci){ pripravTisk(typ, zaci); zavriMenu(); setTimeout(() => window.print(), 30); }
+let titulPredTiskem = null;
+function nastavTitulTisku(typ, zaci){
+  if(titulPredTiskem === null) titulPredTiskem = document.title;
+  const vsechny = [...new Set(zaci.map(z=>z.trida))].filter(Boolean).sort(cmpTrida);
+  const tridy = (vsechny.length > 3 ? (stav.budova || "celá škola") : vsechny.join(", ")) + ({karty:" karty", seznam:" seznam", pocty:" počty"}[typ] || "");
+  const datum = new Date();
+  const iso = `${datum.getFullYear()}-${String(datum.getMonth()+1).padStart(2,"0")}-${String(datum.getDate()).padStart(2,"0")}`;
+  document.title = `Podpůrná opatření${tridy ? " " + tridy : ""} ${iso}`;
+}
+function tiskni(typ, zaci, pdf=false){
+  pripravTisk(typ, zaci); zavriMenu();
+  if(pdf) toast("V okně tisku vyber jako tiskárnu Uložit jako PDF");
+  setTimeout(() => window.print(), 30);
+}
 function pripravTisk(typ, zaci){
+  nastavTitulTisku(typ, zaci);
   const pocty = typ==="pocty";
   const orientace = typ==="seznam" ? "A4 landscape" : "A4 portrait";
   $("stranka").textContent = `@page { size:${orientace}; margin:0; }`;
@@ -262,7 +293,10 @@ function pripravTisk(typ, zaci){
   const zahlavi = `<div class="zahlavi"><span><b>GMVV, podpůrná opatření 2026/27</b></span><span>${pocty?"":"Důvěrné, osobní údaje žáků. "}Vytištěno ${dnesTxt}</span></div>`;
   $("tisk").innerHTML = `<table class="ramec"><thead><tr><td>${zahlavi}</td></tr></thead><tbody><tr><td>${nadpis?`<p class="tnadpis">${esc(nadpis)}</p>`:""}${popis?`<p class="tpopis">${esc(popis)}</p>`:""}${telo}</td></tr></tbody><tfoot><tr><td><div class="mezera"></div></td></tr></tfoot></table>`;
 }
-window.addEventListener("afterprint", () => { $("tisk").innerHTML = ""; });
+window.addEventListener("afterprint", () => {
+  $("tisk").innerHTML = "";
+  if(titulPredTiskem !== null){ document.title = titulPredTiskem; titulPredTiskem = null; }
+});
 function zavriMenu(){ $("tiskMenu").hidden = true; $("tiskMenuBtn").setAttribute("aria-expanded","false"); }
 $("tiskMenuBtn").onclick = e => { e.stopPropagation(); const m=$("tiskMenu"); m.hidden=!m.hidden; $("tiskMenuBtn").setAttribute("aria-expanded", String(!m.hidden)); if(!m.hidden) m.querySelector("button:not(:disabled)")?.focus(); };
 document.addEventListener("click", e => { if(!$("tiskMenu").contains(e.target)) zavriMenu(); });
@@ -271,6 +305,10 @@ $("tKarty").onclick = () => tiskni("karty", vybraniZaci());
 $("tSeznam").onclick = () => tiskni("seznam", vyber());
 $("tPocty").onclick = () => tiskni("pocty", vyber());
 $("tiskVybranych").onclick = () => tiskni("karty", vybraniZaci());
+$("pdfKarty").onclick = () => tiskni("karty", vybraniZaci(), true);
+$("pdfSeznam").onclick = () => tiskni("seznam", vyber(), true);
+$("pdfPocty").onclick = () => tiskni("pocty", vyber(), true);
+$("pdfVybranych").onclick = () => tiskni("karty", vybraniZaci(), true);
 // Cmd+P: tiskni výběr, ne obrazovku
 window.addEventListener("beforeprint", () => {
   if($("tisk").innerHTML) return;
@@ -309,15 +347,33 @@ function blokOpatreni(p={}){
   d.innerHTML = `<div class="mriz">
       <label>Druh<select data-p="Druh">${moznosti(kody, p["Druh"], "vyber")}</select></label>
       <label>Doporučil<select data-p="Doporučil">${moznosti(DATA.doporucil, p["Doporučil"], "nevyplněno")}</select></label>
-      <label>Upřesnění<input data-p="Upřesnění" value="${esc(p["Upřesnění"])}" placeholder="např. ŠPJ, nadaný BAK"></label>
+      <label><span data-popisek="Upřesnění">Upřesnění</span><input data-p="Upřesnění" value="${esc(p["Upřesnění"])}" placeholder="např. ŠPJ, nadaný BAK"></label>
       <button type="button" class="odeber" title="Odebrat opatření" aria-label="Odebrat opatření">×</button></div>
     <label>Co zohlednit<textarea data-p="Opatření – co zohlednit">${esc(p["Opatření – co zohlednit"])}</textarea></label>
     <div class="mriz2">
-      <label>Posudek do<input data-p="Posudek do" value="${esc(p["Posudek do"])}" placeholder="d. m. rrrr"></label>
+      <label><span data-popisek="Posudek do">Posudek do</span><input type="date" min="1900-01-01" max="2099-12-31" data-p="Posudek do" value="${esc(datumIso(p["Posudek do"]) || "")}"></label>
       <label>Platnost slovy<input data-p="Platnost (text)" value="${esc(p["Platnost (text)"])}" placeholder="když není datum, např. do konce studia"></label>
-      <label>Platí od<input data-p="Platí od" value="${esc(p["Platí od"])}" placeholder="d. m. rrrr"></label>
+      <label><span data-popisek="Platí od">Platí od</span><input type="${p["Platí od"] && !datumIso(p["Platí od"]) ? "text" : "date"}" min="1900-01-01" max="2099-12-31" data-p="Platí od" value="${esc(datumIso(p["Platí od"]) || p["Platí od"] || "")}"></label>
       <label>Poznámka<input data-p="Poznámka" value="${esc(p["Poznámka"])}"></label></div>`;
   d.querySelector(".odeber").onclick = () => { if($("fmOpatreni").children.length>1 || confirm("Odebrat jediné opatření? Žák bez opatření nejde uložit.")) { d.remove(); formZmenen=true; } };
+  // Starší nedatový text v Posudek do zachováme jako slovní platnost.
+  if(p["Posudek do"] && !datumIso(p["Posudek do"])){
+    d.querySelector('[data-p="Platnost (text)"]').value = [p["Posudek do"], p["Platnost (text)"]].filter(Boolean).join(" · ");
+  }
+  const prepniDruh = () => {
+    const zah = d.querySelector('[data-p="Druh"]').value === "ZAH";
+    for(const [pole, popisek] of [["Upřesnění", "Kde (země, město)"], ["Platí od", "Od"], ["Posudek do", "Do"]]){
+      d.querySelector(`[data-popisek="${pole}"]`).textContent = zah ? popisek : pole;
+    }
+    // u zahraničí skrýt jen prázdná pole: vyplněná hodnota musí zůstat vidět a jít smazat
+    const skryj = pole => { const el = d.querySelector(`[data-p="${pole}"]`); const h = zah && !el.value; el.closest("label").hidden = h; return h; };
+    d.classList.toggle("zah-bez-dop", skryj("Doporučil"));
+    d.classList.toggle("zah-bez-plat", skryj("Platnost (text)"));
+    d.querySelector('[data-p="Upřesnění"]').placeholder = zah ? "např. Francie, Lyon" : "např. ŠPJ, nadaný BAK";
+    d.querySelector('[data-p="Platí od"]').closest("label").style.order = zah ? "-1" : "";   // u zahraničí Od před Do
+  };
+  d.querySelector('[data-p="Druh"]').addEventListener("change", prepniDruh);
+  prepniDruh();
   $("fmOpatreni").appendChild(d);
 }
 function radekUvolneni(p={}){
@@ -333,7 +389,8 @@ function radekUvolneni(p={}){
   $("fmUvolneni").appendChild(d);
 }
 function otevriFormular(z){
-  upravovany = z || null; formZmenen = false; zastaraly = false;
+  if(!API?.zapis) return;
+  upravovany = z || null; formZmenen = false; zastaraly = false; budovaAuto = false;
   $("fmUlozit").disabled = false; $("fmOdebrat").disabled = false;
   $("formNadpis").textContent = z ? `Upravit žáka ${z.zak}` : "Nový žák";
   $("fmTrida").value = z?.trida || ""; $("fmZak").value = z?.zak || "";
@@ -352,6 +409,12 @@ function hodnotyFormulare(){
 function zkontroluj(f){
   document.querySelectorAll(".form .neplatne").forEach(e=>e.classList.remove("neplatne"));
   const chyby = [];
+  $("fmOpatreni").querySelectorAll('input[type="date"]').forEach(i => {
+    if(i.validity.badInput || !i.validity.valid || (i.value && !datumIso(i.value))){
+      i.classList.add("neplatne");
+      chyby.push(`Vyplň celé platné datum v poli ${i.closest("label").querySelector("span").textContent}, nebo ho vymaž.`);
+    }
+  });
   if(!f.trida){ chyby.push("Vyplň třídu."); $("fmTrida").classList.add("neplatne"); }
   if(!f.zak){ chyby.push("Vyplň jméno žáka."); $("fmZak").classList.add("neplatne"); }
   if(!f.budova){ chyby.push("Vyber budovu."); $("fmBudova").classList.add("neplatne"); }
@@ -363,6 +426,7 @@ function zkontroluj(f){
   return [...new Set(chyby)];
 }
 async function posli(akce, telo){
+  if(!API?.zapis) throw new Chyba("Evidence je jen ke čtení. Úpravy nejde uložit.");
   // otisk z chvíle otevření formuláře, ne z posledního načtení: jinak by druhé Uložit po konfliktu cizí změnu přepsalo
   const puvodni = telo.puvodni ? {...telo.puvodni, otisk: upravovany?.otisk} : null;
   try { await uloz(API.ev, puvodni, akce === "ulozit" ? telo.zak : null); }
@@ -397,6 +461,23 @@ $("oknoForm").addEventListener("input", () => formZmenen = true);
 $("fmPridatOp").onclick = () => { blokOpatreni({}); formZmenen = true; $("fmOpatreni").lastElementChild.querySelector("select").focus(); };
 $("fmPridatUv").onclick = () => { radekUvolneni({}); formZmenen = true; $("fmUvolneni").lastElementChild.querySelector("select").focus(); };
 $("novyZak").onclick = () => otevriFormular(null);
+let budovaAuto = false;   // budovu doplnila stránka, ne uživatel: při změně třídy ji smí přepočítat
+function doplnBudovu(){
+  const trida = $("fmTrida").value.trim().toUpperCase();
+  if(!trida) return;
+  if($("fmBudova").value && !budovaAuto) return;
+  const pocty = new Map();
+  DATA.zaci.filter(z=>z.trida.toUpperCase()===trida && z.budova).forEach(z=>pocty.set(z.budova, (pocty.get(z.budova)||0)+1));
+  const budova = [...pocty].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0],"cs"))[0]?.[0];
+  if(budova){
+    if(![...$("fmBudova").options].some(o=>o.value===budova)) $("fmBudova").add(new Option(budova,budova));
+    if($("fmBudova").value !== budova){ $("fmBudova").value = budova; formZmenen = true; }
+    budovaAuto = true;
+  } else if(budovaAuto){ $("fmBudova").value = ""; }
+}
+$("fmBudova").addEventListener("change", () => budovaAuto = false);
+$("fmTrida").addEventListener("change", doplnBudovu);
+$("fmTrida").addEventListener("blur", doplnBudovu);
 
 // ---------- start ----------
 function ukazStav(text, chyba){ $("stavStranky").hidden = !text; $("stavStranky").textContent = text || ""; $("stavStranky").classList.toggle("chyba", !!chyba); }
@@ -427,8 +508,12 @@ try {
   catch(e) { if (!CFG.odkaz) localStorage.removeItem("evidenceOdkaz"); throw e; }
   if (!CFG.odkaz && odkaz) localStorage.setItem("evidenceOdkaz", odkaz);
   nastavData(await nacti(ev));
-  API = {ev, uzivatel};
-  $("novyZak").hidden = false; $("obnovit").hidden = false;
+  const zapis = await muzeZapisovat(ev);
+  API = {ev, uzivatel, zapis};
+  $("novyZak").hidden = !zapis; $("oknoForm").hidden = !zapis;
+  $("jenCteni").hidden = zapis;
+  $("obnovit").hidden = false;
+  if(!zapis) $("rezim").textContent = "Evidence je jen ke čtení. Data můžeš prohlížet a tisknout.";
   ukazStav("");
 } catch(e) {
   ukazStav((e instanceof Chyba ? e.message : "Evidenci se nepodařilo načíst: " + e.message) + " Obnov stránku.", true);

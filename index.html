@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Podpůrná opatření 2026/27</title>
 <style>
+  [hidden] { display:none !important; }
   /* vzhled podle DESIGN.md */
   :root { --ink:#1d2228; --muted:#5f6a76; --line:#d9dee4; --soft:#f4f6f8; --accent:#1f5f8b; --accent-soft:#eef4f9; --warn:#a4501b; --bad:#a3262a; }
   * { box-sizing:border-box; }
@@ -63,6 +64,7 @@
   .tag { display:inline-block; font-size:11.5px; font-weight:600; padding:1px 7px; border-radius:4px; margin:0 4px 3px 0; background:#e6edf3; color:#23435c; white-space:nowrap; }
   .tag.SPU2, .tag.IVP { background:#dde9f5; color:#123e66; }
   .tag.OV, .tag.ZRV { background:#efe9df; color:#5a4321; }
+  .tag.ZAH { background:#eceff2; color:#59626c; }
   .tag.INFO, .tag\? { background:#eceff2; color:#59626c; }
   .upr { font-size:11.5px; color:var(--muted); }
   .seznam { table-layout:fixed; }
@@ -131,7 +133,9 @@
   .form .blok { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; display:grid; gap:8px; }
   .form .blok:first-of-type { border-top:0; margin-top:0; padding-top:0; }
   .form .mriz { display:grid; grid-template-columns:110px 110px 1fr 40px; gap:8px; align-items:end; }
-  .form .mriz2 { display:grid; grid-template-columns:130px 1fr 130px 1fr; gap:8px; }
+  .form .mriz2 { display:grid; grid-template-columns:150px 1fr 150px 1fr; gap:8px; }
+  .form .blok.zah-bez-dop .mriz { grid-template-columns:110px 1fr 40px; }
+  .form .blok.zah-bez-plat .mriz2 { grid-template-columns:150px 150px 1fr; }
   .form .uvr { display:grid; grid-template-columns:90px 140px 120px 1fr 1fr 40px; gap:8px; align-items:end; margin-top:8px; }
   .form .odeber { border:1px solid #c3cad2; background:#fff; border-radius:6px; height:34px; cursor:pointer; color:var(--muted); }
   .form .odeber:hover { color:var(--bad); border-color:var(--bad); }
@@ -179,7 +183,7 @@
     <h1>Žáci s podpůrnými opatřeními, školní rok 2026/27</h1>
     <div class="meta" id="meta"></div>
   </div>
-  <div class="vpravo"><span class="meta" id="uzivatel"></span><button class="ved male" type="button" id="odhlasit" hidden>Odhlásit</button><button class="ved" type="button" id="obnovit" hidden title="Načíst znovu, co mezitím zapsali jiní">Obnovit</button><button class="hl" type="button" id="novyZak" hidden>Nový žák</button></div>
+  <div class="vpravo"><span class="meta" id="uzivatel"></span><span class="meta" id="jenCteni" hidden>jen ke čtení</span><button class="ved male" type="button" id="odhlasit" hidden>Odhlásit</button><button class="ved" type="button" id="obnovit" hidden title="Načíst znovu, co mezitím zapsali jiní">Obnovit</button><button class="hl" type="button" id="novyZak" hidden>Nový žák</button></div>
 </div>
 <div class="zalozky" role="tablist">
   <button type="button" role="tab" id="zPrehled" aria-selected="true">Přehled</button>
@@ -196,8 +200,11 @@
     <button class="hl" type="button" id="tiskMenuBtn" aria-haspopup="true" aria-expanded="false">Tisk</button>
     <div class="menu" id="tiskMenu" hidden role="menu">
       <button type="button" role="menuitem" id="tKarty">Karty vybraných žáků<small id="tKartyPopis">Nejdřív zaškrtni žáky v seznamu.</small></button>
+      <button type="button" role="menuitem" id="pdfKarty">Uložit jako PDF: karty vybraných žáků<small>V okně tisku vyber tiskárnu Uložit jako PDF.</small></button>
       <button type="button" role="menuitem" id="tSeznam">Seznam zobrazených žáků<small id="tSeznamPopis"></small></button>
+      <button type="button" role="menuitem" id="pdfSeznam">Uložit jako PDF: seznam zobrazených žáků<small>V okně tisku vyber tiskárnu Uložit jako PDF.</small></button>
       <button type="button" role="menuitem" id="tPocty">Počty podle tříd<small>Jedna strana, bez jmen.</small></button>
+      <button type="button" role="menuitem" id="pdfPocty">Uložit jako PDF: počty podle tříd<small>V okně tisku vyber tiskárnu Uložit jako PDF.</small></button>
     </div>
   </div>
 </div>
@@ -232,6 +239,7 @@
     <ul id="vybraniSeznam"></ul>
     <div class="tlacitka">
       <button class="hl" type="button" id="tiskVybranych">Tisk karet</button>
+      <button class="ved" type="button" id="pdfVybranych">Uložit jako PDF</button>
       <button class="ved" type="button" id="jenVybrani" aria-pressed="false">Ukázat jen vybrané</button>
       <button class="ved" type="button" id="zrusVyber">Zrušit výběr</button>
     </div>
@@ -248,13 +256,14 @@
       <button class="ved vlevo" type="button" id="kartaVybrat"></button>
       <button class="ved" type="button" id="kartaUpravit" hidden>Upravit</button>
       <button class="hl" type="button" id="kartaTisk">Tisk</button>
+      <button class="ved" type="button" id="kartaPdf">Uložit jako PDF</button>
       <button class="ved" type="button" id="kartaZavrit">Zavřít</button>
     </div>
     <div id="kartaObsah"></div>
   </div>
 </div>
 
-<div class="okno" id="oknoForm" role="dialog" aria-modal="true" aria-labelledby="formNadpis">
+<div class="okno" id="oknoForm" role="dialog" aria-modal="true" aria-labelledby="formNadpis" hidden>
   <div class="okno-telo form">
     <h2 id="formNadpis">Nový žák</h2>
     <div class="radek">
