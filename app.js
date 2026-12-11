@@ -1,7 +1,7 @@
 // Logika stránky (dřív inline v index.html; vyčleněno kvůli CSP, která inline skripty zakazuje).
-import CFG from "./config.js?v=f301948";
-import { prihlas } from "./prihlaseni.js?v=f301948";
-import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js?v=f301948";
+import CFG from "./config.js?v=194757b";
+import { prihlas } from "./prihlaseni.js?v=194757b";
+import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js?v=194757b";
 let DATA = null;
 let API = null;                     // po přihlášení: {ev, uzivatel, zapis}
 const $ = id => document.getElementById(id);
@@ -560,24 +560,50 @@ new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{
   if(k==="opatreni") v.split(",").forEach(x=>stav.druhy.add(x));
   if(k==="posudky") stav.zalozka="posudky";
 });
+// Po samočinném obnovení na novou verzi vrátit filtry, výběr, záložku a místo na stránce
+try {
+  const o = JSON.parse(sessionStorage.getItem("obnovaStav") || "null");
+  sessionStorage.removeItem("obnovaStav");
+  if(o){
+    stav.zak = o.zak || ""; $("fZak").value = stav.zak;
+    stav.budova = o.budova || ""; $("fBudova").value = stav.budova; naplnTridy();
+    stav.trida = o.trida || ""; stav.druhy = new Set(o.druhy || []);
+    stav.vybrani = new Set((o.vybrani || []).filter(id => podleId.has(id)));
+    stav.jenVybrani = !!o.jenVybrani && stav.vybrani.size > 0; stav.zalozka = o.zalozka || "prehled";
+    setTimeout(() => scrollTo(0, o.y || 0), 0);
+    toast("Stránka se aktualizovala na novou verzi.");
+  }
+} catch(e) { /* poškozený záznam nevadí */ }
 $("fTrida").value = stav.trida;
 document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed", String(stav.druhy.has(c.textContent))));
 prepniZalozku(stav.zalozka);
 
-// Nová verze stránky: nasad.sh nahradí f301948 číslem verze a zapíše verze.json.
-// Kdo má stránku otevřenou celý den, dostane nabídku obnovit (sám se nic neobnoví, ať se neztratí rozepsaný formulář).
-const VERZE = "f301948";
+// Nová verze stránky: nasad.sh nahradí 194757b číslem verze a zapíše verze.json.
+// Otevřená stránka se při nové verzi obnoví sama (viz obnovNaNovou), rozepsaný formulář nikdy.
+const VERZE = "194757b";
 async function zkontrolujVerzi(){
   if(!/^[0-9a-f]{7,}$/.test(VERZE)) return;   // lokálně a v testu se verze nehlídá
   try {
     const r = await fetch("./verze.json", {cache:"no-store"});
     const v = r.ok ? (await r.json()).verze : null;
-    if(v && v !== VERZE) $("novaVerze").hidden = false;
+    if(v && v !== VERZE) obnovNaNovou(v);
   } catch(e) { /* bez sítě nevadí, zkusí se příště */ }
+}
+// Data se ukládají rovnou do Excelu, v prohlížeči nic neleží. Obnovit se smí sama, jen když nic není rozdělané:
+// žádné otevřené okno (formulář, karta) a nic se neukládá. Jinak nabídka a další pokus při příští kontrole.
+function obnovNaNovou(v){
+  const rozdelane = ukladam || document.querySelector(".okno.otevrene");
+  // pojistka proti smyčce: na tutéž verzi se sama obnoví jen jednou (třeba když mezipaměť ještě vrací starou stránku)
+  if(rozdelane || sessionStorage.getItem("obnovenoNa") === v){ $("novaVerze").hidden = false; return; }
+  sessionStorage.setItem("obnovenoNa", v);
+  sessionStorage.setItem("obnovaStav", JSON.stringify({ zak:stav.zak, budova:stav.budova, trida:stav.trida, druhy:[...stav.druhy],
+    vybrani:[...stav.vybrani], jenVybrani:stav.jenVybrani, zalozka:stav.zalozka, y:scrollY }));
+  location.reload();
 }
 $("obnovVerzi").onclick = () => {
   if($("oknoForm").classList.contains("otevrene") && formZmenen && !confirm("Ve formuláři máš neuložené změny. Obnovit stránku a zahodit je?")) return;
   location.reload();
 };
-setInterval(zkontrolujVerzi, 10*60*1000);
+setInterval(zkontrolujVerzi, 5*60*1000);
+zkontrolujVerzi();
 document.addEventListener("visibilitychange", () => { if(!document.hidden) zkontrolujVerzi(); });
