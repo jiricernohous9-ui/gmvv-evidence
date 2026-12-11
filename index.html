@@ -145,6 +145,8 @@
   .form .napoveda { font-size:12px; color:var(--muted); margin:2px 0 0; }
   .form .neplatne { border-color:var(--bad); }
 
+  .nova-verze { position:fixed; right:16px; bottom:16px; background:#fff8e1; border:1px solid #e0c060; color:var(--ink); padding:10px 14px; border-radius:8px; font-size:14px; z-index:21; box-shadow:0 2px 8px rgba(0,0,0,.15); }
+  .nova-verze button { margin-left:8px; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:6px; font-size:13px; z-index:20; }
   .toast[hidden] { display:none; }
 
@@ -279,7 +281,7 @@
     </div>
     <datalist id="dnyList"><option>pondělí</option><option>úterý</option><option>středa</option><option>čtvrtek</option><option>pátek</option><option>nepravidelně</option><option>zvýšená absence</option></datalist>
     <fieldset><legend>Opatření</legend><div id="fmOpatreni"></div>
-      <button class="ved male pridat" type="button" id="fmPridatOp">Přidat opatření</button></fieldset>
+      <button class="ved male pridat" type="button" id="fmPridatOp">Přidat další opatření (další druh)</button></fieldset>
     <fieldset><legend>Uvolnění z výuky</legend>
       <p class="napoveda">Jeden řádek je jeden den. Prázdné, pokud žák uvolnění nemá.</p>
       <div id="fmUvolneni"></div>
@@ -292,10 +294,11 @@
     </div>
   </div>
 </div>
+<div class="nova-verze" id="novaVerze" hidden role="status">Je k dispozici nová verze stránky. <button type="button" id="obnovVerzi">Obnovit</button></div>
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="stav-stranky" id="stavStranky" role="status"></div>
 <div id="tisk"></div>
 
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=f301948"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // Logika stránky (dřív inline v index.html; vyčleněno kvůli CSP, která inline skripty zakazuje).
-import CFG from "./config.js";
-import { prihlas } from "./prihlaseni.js";
-import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js";
+import CFG from "./config.js?v=f301948";
+import { prihlas } from "./prihlaseni.js?v=f301948";
+import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js?v=f301948";
 let DATA = null;
 let API = null;                     // po přihlášení: {ev, uzivatel, zapis}
 const $ = id => document.getElementById(id);
@@ -563,3 +563,21 @@ new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{
 $("fTrida").value = stav.trida;
 document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed", String(stav.druhy.has(c.textContent))));
 prepniZalozku(stav.zalozka);
+
+// Nová verze stránky: nasad.sh nahradí f301948 číslem verze a zapíše verze.json.
+// Kdo má stránku otevřenou celý den, dostane nabídku obnovit (sám se nic neobnoví, ať se neztratí rozepsaný formulář).
+const VERZE = "f301948";
+async function zkontrolujVerzi(){
+  if(!/^[0-9a-f]{7,}$/.test(VERZE)) return;   // lokálně a v testu se verze nehlídá
+  try {
+    const r = await fetch("./verze.json", {cache:"no-store"});
+    const v = r.ok ? (await r.json()).verze : null;
+    if(v && v !== VERZE) $("novaVerze").hidden = false;
+  } catch(e) { /* bez sítě nevadí, zkusí se příště */ }
+}
+$("obnovVerzi").onclick = () => {
+  if($("oknoForm").classList.contains("otevrene") && formZmenen && !confirm("Ve formuláři máš neuložené změny. Obnovit stránku a zahodit je?")) return;
+  location.reload();
+};
+setInterval(zkontrolujVerzi, 10*60*1000);
+document.addEventListener("visibilitychange", () => { if(!document.hidden) zkontrolujVerzi(); });
