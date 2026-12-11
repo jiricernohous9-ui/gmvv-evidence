@@ -1,7 +1,7 @@
 // Logika stránky (dřív inline v index.html; vyčleněno kvůli CSP, která inline skripty zakazuje).
-import CFG from "./config.js?v=194757b";
-import { prihlas } from "./prihlaseni.js?v=194757b";
-import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js?v=194757b";
+import CFG from "./config.js?v=eb26609";
+import { prihlas } from "./prihlaseni.js?v=eb26609";
+import { otevri, nacti, uloz, muzeZapisovat, datumIso, Chyba, rozdelJmeno, slozJmenoZ } from "./evidence.js?v=eb26609";
 let DATA = null;
 let API = null;                     // po přihlášení: {ev, uzivatel, zapis}
 const $ = id => document.getElementById(id);
@@ -239,7 +239,7 @@ function otevriKartu(z){
 function aktualizujKartaVybrat(){ $("kartaVybrat").textContent = stav.vybrani.has(kartaZak.id) ? "Odebrat z výběru" : "Přidat do výběru"; }
 $("kartaVybrat").onclick = () => { stav.vybrani.has(kartaZak.id) ? stav.vybrani.delete(kartaZak.id) : stav.vybrani.add(kartaZak.id); aktualizujKartaVybrat(); vykresli(); };
 $("kartaTisk").onclick = () => tiskni("karty", [kartaZak]);
-$("kartaPdf").onclick = () => tiskni("karty", [kartaZak], true);
+$("kartaPdf").onclick = () => stahniPdf("karty", [kartaZak]);
 $("kartaZavrit").onclick = () => zavriOkno("oknoKarta");
 $("kartaUpravit").onclick = () => { zavriOkno("oknoKarta"); otevriFormular(kartaZak); };
 
@@ -258,17 +258,87 @@ document.addEventListener("keydown", e => {
 let titulPredTiskem = null;
 function nastavTitulTisku(typ, zaci){
   if(titulPredTiskem === null) titulPredTiskem = document.title;
+  document.title = nazevTisku(typ, zaci);
+}
+function nazevTisku(typ, zaci){
   const vsechny = [...new Set(zaci.map(z=>z.trida))].filter(Boolean).sort(cmpTrida);
   const tridy = (vsechny.length > 3 ? (stav.budova || "celá škola") : vsechny.join(", ")) + ({karty:" karty", seznam:" seznam", pocty:" počty"}[typ] || "");
   const datum = new Date();
   const iso = `${datum.getFullYear()}-${String(datum.getMonth()+1).padStart(2,"0")}-${String(datum.getDate()).padStart(2,"0")}`;
-  document.title = `Podpůrná opatření${tridy ? " " + tridy : ""} ${iso}`;
+  return `Podpůrná opatření${tridy ? " " + tridy : ""} ${iso}`;
 }
-function tiskni(typ, zaci, pdf=false){
+function tiskni(typ, zaci){
   pripravTisk(typ, zaci); zavriMenu();
-  if(pdf) toast("V okně tisku vyber jako tiskárnu Uložit jako PDF");
   setTimeout(() => window.print(), 30);
 }
+
+// ---------- stažení PDF (bez okna tisku) ----------
+// PDF skládá knihovna pdfmake (vendor/, načte se až při prvním stažení). Obsah se bere z týchž HTML
+// jako tisk (kartaHtml, textHtml, souhrnHtml), aby PDF a tisk říkaly totéž.
+function nactiSkript(src){ return new Promise((ok, chyba) => { const s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=()=>chyba(new Error("nepodařilo se načíst "+src)); document.head.appendChild(s); }); }
+let pdfmakeNacteny = null;
+function pdfMake(){
+  pdfmakeNacteny ??= nactiSkript("vendor/pdfmake.min.js").then(() => nactiSkript("vendor/vfs_fonts.js")).then(() => window.pdfMake)
+    .catch(e => { pdfmakeNacteny = null; throw e; });
+  return pdfmakeNacteny;
+}
+// HTML na prostý text: <br> → nový řádek, značky a entity pryč
+function text(html){ const d=document.createElement("div"); d.innerHTML=String(html||"").replace(/<br\s*\/?>/gi,"\n"); return d.textContent.replace(/[ \t]+\n/g,"\n").trim(); }
+function pdfKarty(zaci){
+  return zaci.map((z, i) => {
+    const d=document.createElement("div"); d.innerHTML=kartaHtml(z, true);
+    const radky=[];
+    d.querySelectorAll("dl").forEach(dl => {
+      const dt=[...dl.children].filter(e=>e.tagName==="DT"), dd=[...dl.children].filter(e=>e.tagName==="DD");
+      dt.forEach((t,k) => radky.push([{text:t.textContent, color:"#555"}, text(dd[k]?.innerHTML)]));
+    });
+    return { unbreakable:true, margin:[0, i?10:0, 0, 0], stack:[
+      i ? {canvas:[{type:"line", x1:0, y1:0, x2:515, y2:0, lineWidth:0.5, lineColor:"#bbbbbb"}], margin:[0,0,0,8]} : {text:""},
+      {text:z.zak, bold:true, fontSize:13},
+      {text:`Třída ${z.trida}, ${z.budova}`, color:"#555555", margin:[0,1,0,6]},
+      radky.length ? {table:{widths:[95,"*"], body:radky}, layout:"noBorders"} : {text:""}
+    ]};
+  });
+}
+function pdfSeznam(zaci){
+  const hl = ["Třída","Žák","Opatření","Co zohlednit, uvolnění","Posudek do"].map(t=>({text:t, bold:true}));
+  return [{table:{headerRows:1, widths:[32,120,70,"*",90],
+      body:[hl, ...zaci.map(z=>[z.trida, {text:z.zak, bold:true}, z.druhy.join(", "), text(textHtml(z,false)), text(posudekHtml(z,false))])]},
+    layout:{hLineWidth:i=>i<=1?0.8:0.3, vLineWidth:()=>0, hLineColor:()=>"#999999", paddingTop:()=>3, paddingBottom:()=>3}}];
+}
+function pdfPocty(zaci){
+  const t=document.createElement("table"); t.innerHTML=souhrnHtml(zaci, true);
+  const body=[...t.rows].map(r => [...r.cells].map((c,k) => {
+    const b = {text:c.textContent, bold:r.parentElement.tagName==="THEAD" || !r.classList.contains("trida"), alignment:k?"center":"left"};
+    if(c.classList.contains("nula")) b.color="#aaaaaa";
+    return b;
+  }));
+  return [{table:{headerRows:1, widths:body[0].map((_,k)=>k?"*":80), body}, layout:{hLineWidth:()=>0.3, vLineWidth:()=>0, hLineColor:()=>"#999999"}}];
+}
+async function stahniPdf(typ, zaci){
+  zavriMenu();
+  if(!zaci.length){ toast(typ==="karty" ? "Nejdřív zaškrtni žáky v seznamu." : "Filtru neodpovídá žádný žák."); return; }
+  toast("Připravuji PDF…");
+  try {
+    const pm = await pdfMake();
+    const pocty = typ==="pocty";
+    const nadpis = typ==="karty" ? (zaci.length===1 ? "" : `Karty žáků (${zaci.length})`) : (pocty ? "Počty žáků podle opatření" : `Seznam žáků s podpůrnými opatřeními (${zaci.length})`);
+    const popis = typ==="karty" ? "" : popisFiltru() + (pocty ? " Žák s víc opatřeními se počítá v každém z nich, sloupec Žáků je počet různých žáků." : "");
+    const obsah = typ==="karty" ? pdfKarty(zaci) : typ==="seznam" ? pdfSeznam(zaci) : pdfPocty(zaci);
+    const nazev = nazevTisku(typ, zaci);
+    const def = {
+      info:{title:nazev}, pageSize:"A4", pageOrientation: typ==="seznam" ? "landscape" : "portrait",
+      pageMargins:[40,48,40,40], defaultStyle:{fontSize:10, lineHeight:1.15},
+      header:(strana, stran) => ({ columns:[{text:"GMVV, podpůrná opatření 2026/27", bold:true},
+        {text:`${pocty?"":"Důvěrné, osobní údaje žáků. "}Vytištěno ${dnesTxt}, strana ${strana}/${stran}`, alignment:"right"}],
+        margin:[40,20,40,0], fontSize:8, color:"#555555" }),
+      content:[ nadpis ? {text:nadpis, bold:true, fontSize:13, margin:[0,0,0,3]} : {text:""}, popis ? {text:popis, color:"#555555", margin:[0,0,0,8]} : {text:""}, ...obsah ],
+    };
+    pm.createPdf(def).download(nazev + ".pdf");
+    toast(`PDF se stahuje do Stažených: ${nazev}.pdf`);
+  } catch(e) { toast("PDF se nepodařilo vytvořit (" + e.message + "). Zkus Tisk a v něm Uložit jako PDF."); }
+}
+
 function pripravTisk(typ, zaci){
   nastavTitulTisku(typ, zaci);
   const pocty = typ==="pocty";
@@ -304,10 +374,10 @@ $("tKarty").onclick = () => tiskni("karty", vybraniZaci());
 $("tSeznam").onclick = () => tiskni("seznam", vyber());
 $("tPocty").onclick = () => tiskni("pocty", vyber());
 $("tiskVybranych").onclick = () => tiskni("karty", vybraniZaci());
-$("pdfKarty").onclick = () => tiskni("karty", vybraniZaci(), true);
-$("pdfSeznam").onclick = () => tiskni("seznam", vyber(), true);
-$("pdfPocty").onclick = () => tiskni("pocty", vyber(), true);
-$("pdfVybranych").onclick = () => tiskni("karty", vybraniZaci(), true);
+$("pdfKarty").onclick = () => stahniPdf("karty", vybraniZaci());
+$("pdfSeznam").onclick = () => stahniPdf("seznam", vyber());
+$("pdfPocty").onclick = () => stahniPdf("pocty", vyber());
+$("pdfVybranych").onclick = () => stahniPdf("karty", vybraniZaci());
 // Cmd+P: tiskni výběr, ne obrazovku
 window.addEventListener("beforeprint", () => {
   if($("tisk").innerHTML) return;
@@ -578,9 +648,9 @@ $("fTrida").value = stav.trida;
 document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed", String(stav.druhy.has(c.textContent))));
 prepniZalozku(stav.zalozka);
 
-// Nová verze stránky: nasad.sh nahradí 194757b číslem verze a zapíše verze.json.
+// Nová verze stránky: nasad.sh nahradí eb26609 číslem verze a zapíše verze.json.
 // Otevřená stránka se při nové verzi obnoví sama (viz obnovNaNovou), rozepsaný formulář nikdy.
-const VERZE = "194757b";
+const VERZE = "eb26609";
 async function zkontrolujVerzi(){
   if(!/^[0-9a-f]{7,}$/.test(VERZE)) return;   // lokálně a v testu se verze nehlídá
   try {

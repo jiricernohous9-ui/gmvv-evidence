@@ -147,6 +147,7 @@
 
   .nova-verze { position:fixed; right:16px; bottom:16px; background:#fff8e1; border:1px solid #e0c060; color:var(--ink); padding:10px 14px; border-radius:8px; font-size:14px; z-index:21; box-shadow:0 2px 8px rgba(0,0,0,.15); }
   .nova-verze button { margin-left:8px; }
+  .menu-skupina { padding:8px 10px 2px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:6px; font-size:13px; z-index:20; }
   .toast[hidden] { display:none; }
 
@@ -200,14 +201,16 @@
   <label>Opatření<div class="chips" id="fDruhy"></div></label>
   <div class="akce">
     <button class="ved" type="button" id="reset">Zrušit filtr</button>
-    <button class="hl" type="button" id="tiskMenuBtn" aria-haspopup="true" aria-expanded="false">Tisk</button>
+    <button class="hl" type="button" id="tiskMenuBtn" aria-haspopup="true" aria-expanded="false">Tisk a PDF</button>
     <div class="menu" id="tiskMenu" hidden role="menu">
+      <div class="menu-skupina" role="presentation">Vytisknout</div>
       <button type="button" role="menuitem" id="tKarty">Karty vybraných žáků<small id="tKartyPopis">Nejdřív zaškrtni žáky v seznamu.</small></button>
-      <button type="button" role="menuitem" id="pdfKarty">Uložit jako PDF: karty vybraných žáků<small>V okně tisku vyber tiskárnu Uložit jako PDF.</small></button>
       <button type="button" role="menuitem" id="tSeznam">Seznam zobrazených žáků<small id="tSeznamPopis"></small></button>
-      <button type="button" role="menuitem" id="pdfSeznam">Uložit jako PDF: seznam zobrazených žáků<small>V okně tisku vyber tiskárnu Uložit jako PDF.</small></button>
       <button type="button" role="menuitem" id="tPocty">Počty podle tříd<small>Jedna strana, bez jmen.</small></button>
-      <button type="button" role="menuitem" id="pdfPocty">Uložit jako PDF: počty podle tříd<small>V okně tisku vyber tiskárnu Uložit jako PDF.</small></button>
+      <div class="menu-skupina" role="presentation">Stáhnout PDF (uloží se do Stažených)</div>
+      <button type="button" role="menuitem" id="pdfKarty">Karty vybraných žáků</button>
+      <button type="button" role="menuitem" id="pdfSeznam">Seznam zobrazených žáků</button>
+      <button type="button" role="menuitem" id="pdfPocty">Počty podle tříd</button>
     </div>
   </div>
 </div>
@@ -242,7 +245,7 @@
     <ul id="vybraniSeznam"></ul>
     <div class="tlacitka">
       <button class="hl" type="button" id="tiskVybranych">Tisk karet</button>
-      <button class="ved" type="button" id="pdfVybranych">Uložit jako PDF</button>
+      <button class="ved" type="button" id="pdfVybranych">Stáhnout PDF</button>
       <button class="ved" type="button" id="jenVybrani" aria-pressed="false">Ukázat jen vybrané</button>
       <button class="ved" type="button" id="zrusVyber">Zrušit výběr</button>
     </div>
@@ -259,7 +262,7 @@
       <button class="ved vlevo" type="button" id="kartaVybrat"></button>
       <button class="ved" type="button" id="kartaUpravit" hidden>Upravit</button>
       <button class="hl" type="button" id="kartaTisk">Tisk</button>
-      <button class="ved" type="button" id="kartaPdf">Uložit jako PDF</button>
+      <button class="ved" type="button" id="kartaPdf">Stáhnout PDF</button>
       <button class="ved" type="button" id="kartaZavrit">Zavřít</button>
     </div>
     <div id="kartaObsah"></div>
@@ -299,6 +302,6 @@
 <div class="stav-stranky" id="stavStranky" role="status"></div>
 <div id="tisk"></div>
 
-<script type="module" src="./app.js?v=194757b"></script>
+<script type="module" src="./app.js?v=eb26609"></script>
 </body>
 </html>
